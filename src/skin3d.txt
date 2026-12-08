@@ -1,0 +1,411 @@
+// Visor 3D de skin + cosméticos (three.js). Arrastra para girar, rueda para acercar.
+import * as THREE from "three";
+
+export type Cos3D = { id: string; slot: "CAPA" | "ALAS" | "AURA" | "ACCESORIO"; c1: string; c2: string };
+type Rect = [number, number, number, number];
+type Img = CanvasImageSource & { width: number; height: number };
+
+const flipR = (r: Rect): Rect => [r[2], r[1], r[0], r[3]];
+
+/** Asigna a cada cara de un BoxGeometry su región de la skin (layout estándar de Minecraft). */
+function boxUV(geo: THREE.BufferGeometry, u: number, v: number, w: number, h: number, d: number, tw: number, th: number, mirror = false) {
+    let right: Rect = [u, v + d, u + d, v + d + h]; // lado derecho del personaje (-x)
+    let front: Rect = [u + d, v + d, u + d + w, v + d + h];
+    let left: Rect = [u + d + w, v + d, u + 2 * d + w, v + d + h]; // lado izquierdo (+x)
+    let back: Rect = [u + 2 * d + w, v + d, u + 2 * d + 2 * w, v + d + h];
+    let top: Rect = [u + d, v, u + d + w, v + d];
+    let bottom: Rect = [u + d + w, v, u + d + 2 * w, v + d];
+    if (mirror) {
+        [right, left] = [flipR(left), flipR(right)];
+        front = flipR(front);
+        back = flipR(back);
+        top = flipR(top);
+        bottom = flipR(bottom);
+    }
+    const uv = geo.getAttribute("uv") as THREE.BufferAttribute;
+    // orden de caras de BoxGeometry: +x, -x, +y, -y, +z, -z
+    const e = 0.02; // inset: evita que el borde muestre el píxel vecino de la skin
+    [left, right, top, bottom, front, back].forEach(([x0, y0, x1, y1], f) => {
+        const sx = x1 >= x0 ? e : -e;
+        [x0, x1, y0, y1] = [x0 + sx, x1 - sx, y0 + e, y1 - e];
+        uv.setXY(f * 4 + 0, x0 / tw, 1 - y0 / th);
+        uv.setXY(f * 4 + 1, x1 / tw, 1 - y0 / th);
+        uv.setXY(f * 4 + 2, x0 / tw, 1 - y1 / th);
+        uv.setXY(f * 4 + 3, x1 / tw, 1 - y1 / th);
+    });
+    uv.needsUpdate = true;
+}
+
+/** Skin por defecto (cuando la cuenta no tiene una). */
+function defaultSkin(): HTMLCanvasElement {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d")!;
+    const f = (x: number, y: number, w: number, h: number, col: string) => ((g.fillStyle = col), g.fillRect(x, y, w, h));
+    f(0, 0, 32, 16, "#c68e5a"); f(8, 8, 8, 1, "#3b2a1a"); f(9, 11, 2, 1, "#1b2a49"); f(13, 11, 2, 1, "#1b2a49"); f(11, 14, 2, 1, "#8a4b2e");
+    f(16, 16, 24, 16, "#1f6bff"); f(40, 16, 16, 16, "#c68e5a"); f(0, 16, 16, 16, "#1c2742");
+    f(32, 48, 16, 16, "#c68e5a"); f(16, 48, 16, 16, "#1c2742");
+    return c;
+}
+
+type Rig = { group: THREE.Group; rArm: THREE.Group; lArm: THREE.Group; rLeg: THREE.Group; lLeg: THREE.Group; head: THREE.Group; dispose: () => void };
+
+function buildPlayer(img: Img, slim: boolean): Rig {
+    const tw = img.width, th = img.height, modern = th >= 64, aw = slim ? 3 : 4;
+    const tex = new THREE.Texture(img as TexImageSource);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    const baseMat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5 });
+    const overMat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.01 });
+    const geos: THREE.BufferGeometry[] = [];
+
+    const mk = (u: number, v: number, w: number, h: number, d: number, pad: number, mirror: boolean, over: boolean) => {
+        const g = new THREE.BoxGeometry(w + pad * 2, h + pad * 2, d + pad * 2);
+        boxUV(g, u, v, w, h, d, tw, th, mirror);
+        geos.push(g);
+        return new THREE.Mesh(g, over ? overMat : baseMat);
+    };
+    const group = new THREE.Group();
+    const joint = (x: number, y: number, cy: number, w: number, h: number, d: number, base: [number, number, boolean], ov: [number, number] | null, pad = 0.25) => {
+        const p = new THREE.Group();
+        p.position.set(x, y, 0);
+        const m = mk(base[0], base[1], w, h, d, 0, base[2], false);
+        m.position.y = cy;
+        p.add(m);
+        if (ov) {
+            const o = mk(ov[0], ov[1], w, h, d, pad, base[2], true);
+            o.position.y = cy;
+            p.add(o);
+        }
+        group.add(p);
+        return p;
+    };
+    const head = joint(0, 24, 4, 8, 8, 8, [0, 0, false], [32, 0], 0.5);
+    joint(0, 18, 0, 8, 12, 4, [16, 16, false], modern ? [16, 32] : null);
+    const rArm = joint(-(4 + aw / 2), 22, -4, aw, 12, 4, [40, 16, false], modern ? [40, 32] : null);
+    const lArm = joint(4 + aw / 2, 22, -4, aw, 12, 4, modern ? [32, 48, false] : [40, 16, true], modern ? [48, 48] : null);
+    const rLeg = joint(-2, 12, -6, 4, 12, 4, [0, 16, false], modern ? [0, 32] : null);
+    const lLeg = joint(2, 12, -6, 4, 12, 4, modern ? [16, 48, false] : [0, 16, true], modern ? [0, 48] : null);
+    return { group, rArm, lArm, rLeg, lLeg, head, dispose: () => (geos.forEach((g) => g.dispose()), baseMat.dispose(), overMat.dispose(), tex.dispose()) };
+}
+
+// ───────── cosméticos ─────────
+const col = (s: string) => new THREE.Color(s);
+const lerpHex = (a: string, b: string, t: number) => "#" + col(a).lerp(col(b), t).getHexString();
+
+function glowTex(color: string): THREE.CanvasTexture {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const g = c.getContext("2d")!;
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, color + "ff");
+    gr.addColorStop(0.35, color + "66");
+    gr.addColorStop(1, color + "00");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 128, 128);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+}
+
+function capeTex(c1: string, c2: string): THREE.CanvasTexture {
+    const W = 16, H = 32;
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const g = c.getContext("2d")!;
+    for (let y = 0; y < H; y++)
+        for (let x = 0; x < W; x++) {
+            const scallop = y > H - 3 && (x + (y % 2)) % 3 === 0; // borde inferior dentado
+            if (scallop) continue;
+            let k = lerpHex(c1, c2, (y / H) * 0.9);
+            if (x % 4 === 0) k = lerpHex(k, "#000000", 0.12); // pliegues
+            if (x === 0 || x === W - 1 || y === 0 || y >= H - 3) k = lerpHex(c2, "#ffffff", 0.25); // ribete
+            g.fillStyle = k;
+            g.fillRect(x, y, 1, 1);
+        }
+        g.fillStyle = lerpHex(c2, "#ffffff", 0.45); // emblema en rombo
+        for (let i = 0; i < 4; i++) g.fillRect(8 - i - 1, 8 + i, 2 * i + 2, 1);
+        for (let i = 0; i < 3; i++) g.fillRect(8 - (3 - i) - 1 + 1, 12 + i, 2 * (3 - i) + 0, 1);
+        const t = new THREE.CanvasTexture(c);
+    t.magFilter = THREE.NearestFilter;
+    t.minFilter = THREE.NearestFilter;
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+}
+
+const WING: [number, number][] = [[0, 2], [4, 9], [11, 14], [19, 16], [27, 13], [24, 9], [30, 7], [25, 3], [29, -1], [23, -3], [25, -8], [18, -7], [15, -13], [9, -9], [4, -14], [1, -8], [0, -4]];
+function wingGeo(scale: number, ox = 0, oy = 0, depth = 0.8): THREE.ExtrudeGeometry {
+    const s = new THREE.Shape();
+    WING.forEach(([x, y], i) => {
+        const px = (x - 2) * scale + 2 + ox, py = y * scale + oy;
+        if (i === 0) s.moveTo(px, py);
+        else s.lineTo(px, py);
+    });
+        s.closePath();
+        const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false });
+        g.translate(0, 0, -depth / 2);
+        return g;
+}
+
+type Cosm = { group: THREE.Group; update: (t: number) => void; dispose: () => void };
+
+function buildCosmetic(c: Cos3D): Cosm {
+    const group = new THREE.Group();
+    const disposables: { dispose: () => void }[] = [];
+    const own = <T extends { dispose: () => void }>(x: T): T => (disposables.push(x), x);
+    let update: (t: number) => void = () => undefined;
+
+    if (c.slot === "CAPA") {
+        const tex = own(capeTex(c.c1, c.c2));
+        const geo = own(new THREE.BoxGeometry(10, 16, 1));
+        const mat = own(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide }));
+        const pivot = new THREE.Group();
+        pivot.position.set(0, 24, -2.2);
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(0, -8, -0.5);
+        pivot.add(m);
+        group.add(pivot);
+        update = (t) => (pivot.rotation.x = 0.12 + Math.sin(t * 1.4) * 0.04);
+    } else if (c.slot === "ALAS") {
+        const outerG = own(wingGeo(0.62));
+        const innerG = own(wingGeo(0.4, 1.5, 1, 0.5));
+        const outer = own(new THREE.MeshLambertMaterial({ color: col(c.c1), emissive: col(c.c1), emissiveIntensity: 0.12, side: THREE.DoubleSide }));
+        const inner = own(new THREE.MeshLambertMaterial({ color: col(c.c2), emissive: col(c.c2), emissiveIntensity: 0.5, side: THREE.DoubleSide }));
+        const mkWing = (side: 1 | -1) => {
+            const w = new THREE.Group();
+            const a = new THREE.Mesh(outerG, outer);
+            const b = new THREE.Mesh(innerG, inner); // brillo interior visible desde ambos lados
+            b.position.z = 0.55;
+            const b2 = new THREE.Mesh(innerG, inner);
+            b2.position.z = -0.55;
+            w.add(a, b, b2);
+            w.scale.x = side;
+            const pivot = new THREE.Group();
+            pivot.position.set(side * 1.4, 21.5, -2.7);
+            pivot.add(w);
+            group.add(pivot);
+            return pivot;
+        };
+        const L = mkWing(1), R = mkWing(-1);
+        update = (t) => {
+            const flap = Math.sin(t * 2.2) * 0.13;
+            L.rotation.y = 0.55 + flap;
+            R.rotation.y = -0.55 - flap;
+            L.rotation.z = R.rotation.z = 0;
+            L.rotation.z = 0.12;
+            R.rotation.z = -0.12;
+        };
+    } else if (c.slot === "AURA") {
+        const ringG = own(new THREE.TorusGeometry(9, 0.28, 8, 48));
+        const ringM = own(new THREE.MeshBasicMaterial({ color: col(c.c2), transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending }));
+        const rings = [0, 1, 2].map((i) => {
+            const r = new THREE.Mesh(ringG, ringM);
+            r.rotation.x = Math.PI / 2;
+            r.scale.setScalar(1 - i * 0.08);
+            group.add(r);
+            return r;
+        });
+        const fade = document.createElement("canvas");
+        fade.width = 2;
+        fade.height = 64;
+        const fg = fade.getContext("2d")!;
+        const fgr = fg.createLinearGradient(0, 0, 0, 64);
+        fgr.addColorStop(0, "#00000000");
+        fgr.addColorStop(0.5, "#ffffff55");
+        fgr.addColorStop(1, "#00000000");
+        fg.fillStyle = fgr;
+        fg.fillRect(0, 0, 2, 64);
+        const fadeT = own(new THREE.CanvasTexture(fade));
+        const shellG = own(new THREE.CylinderGeometry(8.2, 8.2, 42, 36, 1, true));
+        const shellM = own(new THREE.MeshBasicMaterial({ color: col(c.c1), alphaMap: fadeT, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+        const shell = new THREE.Mesh(shellG, shellM);
+        shell.position.y = 17;
+        group.add(shell);
+        const N = 70;
+        const pos = new Float32Array(N * 3), seed = Array.from({ length: N }, (_, i) => ({ a: (i / N) * Math.PI * 2 * 3, r: 7 + (i % 5) * 0.5, s: 0.6 + (i % 7) * 0.12, o: (i * 0.37) % 1 }));
+        const pg = own(new THREE.BufferGeometry());
+        pg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        const ptex = own(glowTex("#ffffff"));
+        const pm = own(new THREE.PointsMaterial({ map: ptex, color: col(c.c2), size: 2.6, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+        group.add(new THREE.Points(pg, pm));
+        update = (t) => {
+            rings.forEach((r, i) => {
+                r.position.y = 17 + Math.sin(t * 1.1 + i * 2.1) * 16;
+                r.rotation.z = t * (0.6 + i * 0.2);
+            });
+            seed.forEach((p, i) => {
+                const h = (t * 0.12 * p.s + p.o) % 1;
+                const a = p.a + t * p.s;
+                pos[i * 3] = Math.cos(a) * p.r;
+                pos[i * 3 + 1] = h * 38;
+                pos[i * 3 + 2] = Math.sin(a) * p.r;
+            });
+            pg.attributes.position.needsUpdate = true;
+        };
+    } else {
+        const ringG = own(new THREE.TorusGeometry(4.6, 0.45, 12, 40));
+        const ringM = own(new THREE.MeshBasicMaterial({ color: col(c.c2) }));
+        const ring = new THREE.Mesh(ringG, ringM);
+        ring.rotation.x = Math.PI / 2;
+        const glowT = own(glowTex(c.c1));
+        const glowM = own(new THREE.SpriteMaterial({ map: glowT, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+        const glow = new THREE.Sprite(glowM);
+        glow.scale.setScalar(16);
+        const halo = new THREE.Group();
+        halo.add(ring, glow);
+        halo.position.y = 37;
+        group.add(halo);
+        update = (t) => {
+            halo.position.y = 37 + Math.sin(t * 2) * 0.7;
+            ring.rotation.z = t * 0.8;
+        };
+    }
+    return { group, update, dispose: () => disposables.forEach((d) => d.dispose()) };
+}
+
+// ───────── visor ─────────
+export class Preview3D {
+    private renderer: THREE.WebGLRenderer;
+    private scene = new THREE.Scene();
+    private camera = new THREE.PerspectiveCamera(32, 1, 1, 400);
+    private root = new THREE.Group();
+    private stage = new THREE.Group();
+    private rig: Rig | null = null;
+    private cosm: Cosm | null = null;
+    private stageTex: THREE.CanvasTexture | null = null;
+    private raf = 0;
+    private yaw = 0.5;
+    private dragging = false;
+    private lastDrag = 0;
+    private lastSkin: unknown = undefined;
+    private lastSlim = false;
+    private camZ = 88;
+
+    static create(canvas: HTMLCanvasElement): Preview3D | null {
+        try {
+            return new Preview3D(canvas);
+        } catch {
+            return null; // sin WebGL: main.ts usa el dibujo 2D
+        }
+    }
+
+    private constructor(private canvas: HTMLCanvasElement) {
+        this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+        this.renderer.setClearColor(0x000000, 0);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        this.scene.add(new THREE.AmbientLight(0xffffff, 2.0));
+        const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+        sun.position.set(30, 60, 80);
+        this.scene.add(sun);
+        this.scene.add(this.root, this.stage);
+        this.setStage("#3ed2ff");
+        this.camera.position.set(0, 21, this.camZ);
+        this.camera.lookAt(0, 17, 0);
+
+        canvas.style.touchAction = "none";
+        canvas.addEventListener("pointerdown", (e) => {
+            this.dragging = true;
+            canvas.setPointerCapture(e.pointerId);
+        });
+        canvas.addEventListener("pointermove", (e) => {
+            if (!this.dragging) return;
+            this.yaw += e.movementX * 0.012;
+            this.lastDrag = performance.now();
+        });
+        const up = () => ((this.dragging = false), (this.lastDrag = performance.now()));
+        canvas.addEventListener("pointerup", up);
+        canvas.addEventListener("pointercancel", up);
+        canvas.addEventListener("wheel", (e) => {
+            e.preventDefault();
+            this.camZ = Math.max(52, Math.min(120, this.camZ + e.deltaY * 0.05));
+            this.camera.position.z = this.camZ;
+        }, { passive: false });
+        this.setSkin(null, false);
+    }
+
+    /** Pedestal con brillo del color del cosmético. */
+    private setStage(color: string) {
+        this.stage.clear();
+        this.stageTex?.dispose();
+        this.stageTex = glowTex(color);
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(16, 40), new THREE.MeshBasicMaterial({ map: this.stageTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+        disc.rotation.x = -Math.PI / 2;
+        disc.position.y = 0.05;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(12, 0.18, 6, 64), new THREE.MeshBasicMaterial({ color: col(color), transparent: true, opacity: 0.8 }));
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 0.1;
+        this.stage.add(disc, ring);
+    }
+
+    setSkin(img: Img | null, slim: boolean) {
+        if (this.rig && this.lastSkin === img && this.lastSlim === slim) return;
+        this.lastSkin = img;
+        this.lastSlim = slim;
+        if (this.rig) {
+            this.root.remove(this.rig.group);
+            this.rig.dispose();
+        }
+        this.rig = buildPlayer(img ?? defaultSkin(), slim);
+        this.root.add(this.rig.group);
+    }
+
+    setCosmetic(c: Cos3D | null) {
+        if (this.cosm) {
+            this.root.remove(this.cosm.group);
+            this.cosm.dispose();
+            this.cosm = null;
+        }
+        this.setStage(c ? c.c2 : "#3ed2ff");
+        if (c && c.id !== "none") {
+            this.cosm = buildCosmetic(c);
+            this.root.add(this.cosm.group);
+        }
+    }
+
+    setActive(on: boolean) {
+        cancelAnimationFrame(this.raf);
+        this.raf = 0;
+        if (on) this.raf = requestAnimationFrame(this.tick);
+    }
+
+    private resize() {
+        const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+        if (w === 0 || h === 0) return false;
+        const r = this.renderer.getPixelRatio();
+        if (this.canvas.width !== Math.floor(w * r) || this.canvas.height !== Math.floor(h * r)) {
+            this.renderer.setSize(w, h, false);
+            this.camera.aspect = w / h;
+            this.camera.updateProjectionMatrix();
+        }
+        return true;
+    }
+
+    private tick = (now: number) => {
+        this.raf = requestAnimationFrame(this.tick);
+        if (!this.resize()) return;
+        const t = now / 1000;
+        if (!this.dragging && now - this.lastDrag > 1800) this.yaw += 0.008;
+        this.root.rotation.y = this.yaw;
+        const r = this.rig;
+        if (r) {
+            r.rArm.rotation.x = Math.sin(t * 1.6) * 0.07;
+            r.lArm.rotation.x = -Math.sin(t * 1.6) * 0.07;
+            r.rArm.rotation.z = 0.04 + Math.sin(t * 1.2) * 0.02;
+            r.lArm.rotation.z = -0.04 - Math.sin(t * 1.2) * 0.02;
+            r.head.rotation.y = Math.sin(t * 0.7) * 0.12;
+        }
+        this.cosm?.update(t);
+        this.renderer.render(this.scene, this.camera);
+    };
+
+    dispose() {
+        this.setActive(false);
+        this.rig?.dispose();
+        this.cosm?.dispose();
+        this.renderer.dispose();
+    }
+}

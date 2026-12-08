@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/src/assets/logo.png" />
+  <title>Rixity Launcher</title>
+  <script type="module" src="/src/main.ts" defer></script>
+</head>
+<body>
+  <canvas id="bg" class="bg-cv"></canvas>
+  <div class="bg-shade"></div>
+  <div class="scan"></div>
+
+  <div class="app">
+    <nav class="side">
+      <img class="logo" src="/src/assets/logo.png" alt="RixityMC" />
+      <button class="nav active" data-view="home" data-icon="home" title="Inicio"></button>
+      <button class="nav" data-view="instances" data-icon="inst" title="Instancias"></button>
+      <button class="nav" data-view="mods" data-icon="mods" title="Mods"></button>
+      <button class="nav" data-view="cosmetics" data-icon="cosmetics" title="Cosméticos"></button>
+      <button class="nav" data-view="events" data-icon="events" title="Eventos"></button>
+      <button class="nav" data-view="accounts" data-icon="user" title="Cuentas y skin"></button>
+      <button class="nav" data-view="look" data-icon="brush" title="Apariencia"></button>
+      <button class="nav" data-view="console" data-icon="console" title="Consola"></button>
+      <button class="nav hidden" id="nav-dev" data-view="dev" data-icon="dev" title="Panel Dev"></button>
+      <div class="sp"></div>
+      <button class="nav" data-view="settings" data-icon="settings" title="Ajustes"></button>
+    </nav>
+
+    <main>
+      <header class="top">
+        <div>
+          <div class="crumb" id="crumb">Inicio</div>
+          <div class="muted" id="crumb-sub"></div>
+        </div>
+        <button class="pill" id="pill"><canvas id="pill-head" width="32" height="32"></canvas><span id="pill-nick">Sin cuenta</span></button>
+      </header>
+
+      <!-- INICIO -->
+      <section id="home" class="view active">
+        <div class="hero hud">
+          <img src="/src/assets/logo.png" alt="" />
+          <div class="hero-text">
+            <span class="chip">Afiliado a <b id="srv-name">RixityMC</b></span>
+            <h1>RIXITY<em>LAUNCHER</em></h1>
+            <p>Vanilla, Forge y Fabric con un clic. Java automático, perfil PvP para el máximo de FPS y mods desde Modrinth.</p>
+            <div class="hero-links" id="hero-links"></div>
+          </div>
+        </div>
+
+        <div class="hud play-panel">
+          <div>
+            <div class="sel-name" id="sel-name">—</div>
+            <div class="muted" id="sel-sub">—</div>
+          </div>
+          <select id="inst-select"></select>
+          <button id="play" class="play">JUGAR</button>
+          <div class="prog hidden" id="prog">
+            <div class="bar"><i id="bar"></i></div>
+            <span class="muted" id="prog-text"></span>
+            <div id="ad-load"></div>
+          </div>
+        </div>
+
+        <div id="ad-banner" class="hud ad-wrap"></div>
+
+        <div class="tiles">
+          <div class="hud tile"><b>⚡ BOOST FPS</b><p>Activa el «Perfil PvP» en tu instancia: G1GC afinado, Xms = Xmx y GameMode en Linux. El fondo se pausa mientras juegas.</p></div>
+          <div class="hud tile"><b>🧩 FORGE + OPTIFINE</b><p>Crea una instancia Forge 1.8.9 y arrastra el .jar de OptiFine a la ventana: se instala solo en mods.</p></div>
+          <div class="hud tile"><b>👤 CUENTAS</b><p>Premium con Microsoft o no premium. Tu skin se ve en el launcher y puedes poner una propia.</p></div>
+        </div>
+      </section>
+
+      <!-- INSTANCIAS -->
+      <section id="instances" class="view">
+        <div class="bar-title"><h2>Tus instancias</h2><button class="btn" id="new-inst">+ Nueva instancia</button></div>
+        <div class="grid" id="inst-grid"></div>
+      </section>
+
+      <!-- MODS -->
+      <section id="mods" class="view">
+        <div class="bar-title">
+          <div><h2>Mods</h2><div class="muted" id="mods-sub"></div></div>
+          <div class="acts">
+            <button class="btn ghost" id="mods-dir">📁 Carpeta mods</button>
+            <button class="btn ghost" id="optifine">OptiFine ↗</button>
+            <button class="btn alt" id="pack-fps">⚡ Pack FPS</button>
+          </div>
+        </div>
+        <div class="muted tip">Arrastra cualquier <b>.jar</b> a la ventana para instalarlo en la instancia seleccionada (OptiFine, mods propios…).</div>
+        <div class="search">
+          <input id="mod-q" placeholder="Buscar en Modrinth (sodium, minimap, shaders…)" />
+          <button class="btn" id="mod-go">Buscar</button>
+        </div>
+        <div class="grid" id="mod-grid"></div>
+      </section>
+
+      <!-- COSMÉTICOS -->
+      <section id="cosmetics" class="view">
+        <div class="cols">
+          <div class="hud pad stack">
+            <div class="bar-title">
+              <h2>Tienda de cosméticos</h2>
+              <span class="tag p" id="cos-coins">0 Coins</span>
+            </div>
+            <div class="muted">Compra y equipa capas, alas, auras o accesorios para tu cuenta activa.</div>
+            <div class="acts" id="cos-filters">
+              <button class="btn ghost" data-cos-filter="ALL">Todos</button>
+              <button class="btn ghost" data-cos-filter="CAPA">Capas</button>
+              <button class="btn ghost" data-cos-filter="ALAS">Alas</button>
+              <button class="btn ghost" data-cos-filter="AURA">Auras</button>
+              <button class="btn ghost" data-cos-filter="ACCESORIO">Accesorios</button>
+            </div>
+            <div class="grid" id="cos-grid"></div>
+          </div>
+          <div class="hud pad stack skin-card">
+            <div class="bar-title"><h2>Vista previa</h2><span class="tag" id="cos-badge"></span></div>
+            <canvas id="cos-cv" width="240" height="300"></canvas>
+            <div class="muted center" id="cos-note"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- EVENTOS -->
+      <section id="events" class="view">
+        <div class="bar-title">
+          <div>
+            <h2>Eventos de temporada y RixityMC</h2>
+            <div class="muted">Halloween, Christmas, San Valentín y eventos especiales del servidor.</div>
+          </div>
+          <span class="tag p" id="ev-active-count">0 ACTIVOS</span>
+        </div>
+        <div class="grid" id="ev-grid"></div>
+      </section>
+
+      <!-- CUENTAS -->
+      <section id="accounts" class="view">
+        <div class="cols">
+          <div class="stack">
+            <h2>Cuentas</h2>
+            <div class="stack" id="acc-list"></div>
+            <div class="hud pad stack">
+              <b>Añadir cuenta</b>
+              <button class="btn" id="ms-login">Iniciar sesión con Microsoft (premium)</button>
+              <div class="search">
+                <input id="off-nick" placeholder="Nick (cuenta no premium)" maxlength="16" />
+                <button class="btn ghost" id="off-add">Añadir</button>
+              </div>
+            </div>
+          </div>
+          <div class="hud pad stack skin-card">
+            <div class="bar-title"><h2>Skin</h2><span class="tag" id="skin-kind"></span></div>
+            <canvas id="skin-cv" width="288" height="256"></canvas>
+            <div class="muted center" id="skin-note"></div>
+            <label class="inline">Modelo
+              <select id="skin-variant"><option value="classic">Classic (brazos 4px)</option><option value="slim">Slim (brazos 3px)</option></select>
+            </label>
+            <div class="muted">Arrastra un <b>PNG 64×64</b> a la ventana para cambiar la skin de la cuenta seleccionada.</div>
+            <div class="search" id="skin-player-row">
+              <input id="skin-player" placeholder="Copiar skin de un jugador premium" maxlength="16" />
+              <button class="btn ghost" id="skin-copy">Copiar</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- APARIENCIA -->
+      <section id="look" class="view">
+        <h2>Apariencia</h2>
+        <div class="hud settings">
+          <div class="row"><div><b>Color de acento</b><div class="muted">Botones, brillos y barra de progreso</div></div>
+            <div class="swatches" id="swatches"></div></div>
+          <div class="row"><div><b>Paisaje de fondo</b><div class="muted">Mundo de bloques animado</div></div>
+            <select id="bg-pal"><option value="noche">Noche azul</option><option value="aurora">Aurora</option><option value="hielo">Hielo</option></select></div>
+          <div class="row"><div><b>Fondo animado</b><div class="muted">Se pausa solo mientras juegas</div></div>
+            <label class="sw"><input id="bg-on" type="checkbox" /><i></i></label></div>
+          <div class="row"><div><b>Velocidad</b><div class="muted" id="bg-speed-v"></div></div>
+            <input id="bg-speed" type="range" min="0.2" max="3" step="0.1" /></div>
+          <div class="row"><div><b>Desenfoque</b><div class="muted" id="bg-blur-v"></div></div>
+            <input id="bg-blur" type="range" min="0" max="12" step="1" /></div>
+        </div>
+      </section>
+
+      <!-- CONSOLA -->
+      <section id="console" class="view">
+        <div class="bar-title"><h2>Consola</h2><button class="btn ghost" id="clear-log">Limpiar</button></div>
+        <pre id="log" class="hud"></pre>
+      </section>
+
+      <!-- PANEL DEV (SOLO DEV) -->
+      <section id="dev" class="view">
+        <div class="bar-title">
+          <div>
+            <h2>Panel Dev</h2>
+            <div class="muted">Control administrativo, mantenimiento remoto y bloqueos</div>
+          </div>
+          <span class="tag o" id="dev-status">DEV</span>
+        </div>
+        <div class="grid">
+          <div class="hud card">
+            <h3>Mantenimiento Global + Contador</h3>
+            <p>Bloquea todo el launcher y define en cuántos minutos termina (0 = sin contador).</p>
+            <label>Minutos de contador
+              <input id="dev-maint-mins" type="number" min="0" max="1440" value="15" />
+            </label>
+            <div class="acts">
+              <button class="btn danger" id="dev-toggle-all-maint">Poner TODO el launcher en mantenimiento</button>
+              <button class="btn ghost" id="dev-sync-remote">Sincronizar remoto ahora</button>
+            </div>
+          </div>
+
+          <div class="hud card">
+            <h3>Mantenimiento por Sección</h3>
+            <p>Deja entrar a la sección con blur y un recuadro grande.</p>
+            <div class="acts">
+              <button class="btn alt" id="dev-sec-cosmetics">Cosméticos</button>
+              <button class="btn ghost" id="dev-sec-mods">Mods</button>
+              <button class="btn ghost" id="dev-sec-instances">Instancias</button>
+              <button class="btn ghost" id="dev-sec-events">Eventos</button>
+            </div>
+          </div>
+
+          <div class="hud card">
+            <h3>Banear Nick y Bloquear IP</h3>
+            <p>Bloquea nicks o IPs de forma inmediata y remota.</p>
+            <div class="search">
+              <input id="dev-ban-nick-input" placeholder="Nick a banear" maxlength="16" />
+              <button class="btn danger" id="dev-ban-nick-btn">Banear nick</button>
+            </div>
+            <div class="search">
+              <input id="dev-block-ip-input" placeholder="IP a bloquear (ej. 190.x.x.x)" maxlength="45" />
+              <button class="btn danger" id="dev-block-ip-btn">Bloquear IP</button>
+            </div>
+            <div class="muted" id="dev-bans-summary"></div>
+          </div>
+
+          <div class="hud card">
+            <h3>Pruebas locales y Estado</h3>
+            <p id="dev-info">Cargando…</p>
+            <div class="acts">
+              <button class="btn" id="dev-add-coins">+500 Coins</button>
+              <button class="btn ghost" id="dev-reset-cos">Resetear estado local</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- AJUSTES -->
+      <section id="settings" class="view">
+        <h2>Ajustes</h2>
+        <div class="hud settings">
+          <div class="row"><div><b>RAM por defecto (nuevas instancias)</b><div class="muted" id="ram-val"></div></div>
+            <input id="ram" type="range" min="1024" max="8192" step="256" /></div>
+          <div class="row"><div><b>Perfil PvP por defecto</b><div class="muted">Flags de JVM para menos stutters</div></div>
+            <label class="sw"><input id="def-pvp" type="checkbox" /><i></i></label></div>
+          <div class="row"><div><b>Usar GameMode (Linux)</b><div class="muted">Prioridad de CPU/GPU si gamemoderun está instalado</div></div>
+            <label class="sw"><input id="def-gm" type="checkbox" /><i></i></label></div>
+        </div>
+      </section>
+
+      <footer class="foot">
+        RL no está afiliado de ninguna manera ni debe considerarse respaldado por Mojang AB o Microsoft.
+      </footer>
+    </main>
+  </div>
+
+  <div id="drop" class="drop"><div>Suelta aquí tu <b>.jar</b> (mod / OptiFine) o tu <b>skin .png</b></div></div>
+
+  <!-- MODAL INSTANCIA -->
+  <div id="modal" class="modal hidden">
+    <div class="hud box">
+      <h3 id="m-title">Nueva instancia</h3>
+      <label>Nombre<input id="m-name" placeholder="Mi instancia" maxlength="24" /></label>
+      <label>Versión de Minecraft<select id="m-ver"></select></label>
+      <label>Cliente
+        <select id="m-loader">
+          <option value="vanilla">Vanilla</option>
+          <option value="forge">Forge</option>
+          <option value="fabric">Fabric</option>
+        </select>
+      </label>
+      <label><span>RAM: <b id="m-ram-val"></b> <span class="muted" id="m-ram-hint"></span></span>
+        <input id="m-ram" type="range" min="1024" max="8192" step="256" />
+      </label>
+      <div class="row slim"><span>Perfil PvP (flags de JVM)</span><label class="sw"><input id="m-pvp" type="checkbox" /><i></i></label></div>
+      <div class="row slim"><span>GameMode (Linux)</span><label class="sw"><input id="m-gm" type="checkbox" /><i></i></label></div>
+      <div class="row slim" id="m-join-row"><span>Entrar directo al servidor</span><label class="sw"><input id="m-join" type="checkbox" /><i></i></label></div>
+      <div class="actions">
+        <button class="btn ghost" id="m-cancel">Cancelar</button>
+        <button class="btn" id="m-ok">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL MICROSOFT -->
+  <div id="ms-modal" class="modal hidden">
+    <div class="hud box center">
+      <h3>Iniciar sesión con Microsoft</h3>
+      <div class="muted">Entra a esta página e introduce el código:</div>
+      <div class="code" id="ms-code">····</div>
+      <div class="muted" id="ms-link"></div>
+      <div class="actions">
+        <button class="btn ghost" id="ms-copy">Copiar código</button>
+        <button class="btn" id="ms-open">Abrir página</button>
+        <button class="btn danger" id="ms-cancel">Cancelar</button>
+      </div>
+      <div class="muted">Esperando a que completes el inicio de sesión…</div>
+    </div>
+  </div>
+
+  <!-- MODAL CONTRASEÑA MAESTRA DEV -->
+  <div id="dev-auth-modal" class="modal hidden">
+    <div class="hud box center">
+      <h3>Acceso Dev · Benjadomicrack</h3>
+      <div class="muted">Esta cuenta está protegida. Ingresa la contraseña maestra:</div>
+      <label>Contraseña maestra
+        <input id="dev-pass-input" type="password" placeholder="Contraseña secreta" autocomplete="off" />
+      </label>
+      <div class="actions">
+        <button class="btn ghost" id="dev-pass-cancel">Cancelar</button>
+        <button class="btn" id="dev-pass-ok">Confirmar</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

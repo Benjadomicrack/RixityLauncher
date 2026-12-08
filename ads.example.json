@@ -1,0 +1,26 @@
+{
+  "track": "https://TU-ENDPOINT/track",
+  "ads": [
+    {
+      "id": "sponsor-tienda-1",
+      "sponsor": "Tienda Ejemplo",
+      "title": "20% en tu primer rango",
+      "text": "Usa el código RIXITY en la tienda oficial.",
+      "image": "https://ejemplo.com/banner-280x144.jpg",
+      "url": "https://ejemplo.com/tienda",
+      "cta": "Ver oferta",
+      "weight": 3,
+      "placement": ["banner", "loading"]
+    },
+    {
+      "id": "sponsor-host-1",
+      "sponsor": "Host Ejemplo",
+      "title": "Hosting para tu servidor",
+      "text": "Desde 3 USD/mes con protección DDoS.",
+      "url": "https://ejemplo.com/hosting",
+      "cta": "Conocer",
+      "weight": 1,
+      "placement": ["banner"]
+    }
+  ]
+}

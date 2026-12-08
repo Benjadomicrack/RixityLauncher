@@ -1,0 +1,283 @@
+// ───────── cosméticos ─────────
+type CosState = { role: PlayerRole; coins: number; owned: string[] };
+const BASE_OWNED = ["none", "rixity-starter"];
+// Estado POR CUENTA (antes era global y se mezclaba al cambiar de cuenta)
+let cosState = load<Record<string, CosState>>("cos_state", {});
+const cs = (acc?: Acc): CosState => (acc && cosState[acc.id]) || { role: "player", coins: 0, owned: BASE_OWNED };
+const isStaff = (st: CosState) => st.role === "admin" || st.role === "owner";
+
+type EvDef = { tag: CosmeticEventTag; name: string; desc: string; from: [number, number]; to: [number, number] };
+const EVENTS: EvDef[] = [
+    { tag: "RIXITYMC", name: "Temporada RixityMC", desc: "Torneos y recompensas del servidor. Siempre disponible.", from: [1, 1], to: [12, 31] },
+{ tag: "HALLOWEEN", name: "Halloween", desc: "Auras y accesorios de la noche más oscura del año.", from: [10, 15], to: [11, 2] },
+{ tag: "CHRISTMAS", name: "Christmas", desc: "Alas y efectos de invierno.", from: [12, 1], to: [1, 6] },
+{ tag: "SAN VALENTÍN", name: "San Valentín", desc: "Edición especial de febrero.", from: [2, 1], to: [2, 20] },
+];
+function eventActive(e: EvDef, d = new Date()): boolean {
+    const v = (d.getMonth() + 1) * 100 + d.getDate();
+    const a = e.from[0] * 100 + e.from[1];
+    const b = e.to[0] * 100 + e.to[1];
+    return a <= b ? v >= a && v <= b : v >= a || v <= b; // admite rangos que cruzan el año
+}
+const evRange = (e: EvDef) => `${e.from[1]}/${e.from[0]} – ${e.to[1]}/${e.to[0]}`;
+const eventOf = (tag: CosmeticEventTag) => EVENTS.find((e) => e.tag === tag);
+
+function applyDbState(acc: Acc, st: DbCosmeticState) {
+    cosState[acc.id] = { role: st.role, coins: st.coins, owned: Array.from(new Set([...BASE_OWNED, ...st.owned])) };
+    cosMap[acc.id] = st.equipped || "none";
+    save("cos_state", cosState);
+    save("cosmetics", cosMap);
+}
+
+async function syncCosmeticsFromDb(acc?: Acc) {
+    if (!acc) return;
+    try {
+        applyDbState(acc, await invoke<DbCosmeticState>("cosmetics_sync", { nick: acc.name, kind: acc.kind }));
+    } catch (e) {
+        if (!dbSyncWarned) {
+            dbSyncWarned = true;
+            toast(`Sin conexión a la base de datos (usando caché local): ${String(e)}`);
+        }
+    }
+}
+
+function canUnlockCosmetic(cos: Cosmetic, st: CosState): boolean {
+    if (cos.tier === "FREE") return true;
+    if (cos.tier === "STAFF") return isStaff(st);
+    return st.owned.includes(cos.id);
+}
+
+/** ¿Se puede ver/comprar ahora? Los de evento solo mientras el evento está activo (o si ya los tienes). */
+function cosmeticAvailable(cos: Cosmetic, st: CosState): boolean {
+    if (canUnlockCosmetic(cos, st)) return true;
+    if (cos.tier === "STAFF") return false;
+    if (cos.tier === "EVENT") {
+        const ev = eventOf(cos.eventTag);
+        return !!ev && eventActive(ev);
+    }
+    return true;
+}
+
+function cosAction(c: Cosmetic, st: CosState, equippedId: string): string {
+    if (equippedId === c.id) return `<button class="btn" data-cos-equip="${esc(c.id)}">Equipado ✓</button>`;
+    if (canUnlockCosmetic(c, st)) return `<button class="btn ghost" data-cos-equip="${esc(c.id)}">Equipar</button>`;
+    if (!cosmeticAvailable(c, st)) return `<button class="btn ghost" disabled>No disponible</button>`;
+    const ok = st.coins >= c.price;
+    return `<button class="btn alt" data-cos-buy="${esc(c.id)}" ${ok ? "" : "disabled"}>${ok ? `Comprar (${c.price})` : `Faltan Coins (${c.price})`}</button>`;
+}
+
+function drawCosmeticOverlay(cv: HTMLCanvasElement, cos: Cosmetic, s = 7) {
+    if (cos.id === "none") return;
+    const ctx = cv.getContext("2d");
+    if (!ctx) return;
+
+    const [figW, figH] = [36 * s, 32 * s];
+    const baseX = Math.floor((cv.width - figW) / 2);
+    const baseY = Math.floor((cv.height - figH) / 2);
+    const frontCx = baseX + 8 * s;
+    const backCx = baseX + 28 * s;
+    const topY = baseY;
+    const bodyY = baseY + 8 * s;
+    const bodyH = 12 * s;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+
+    if (cos.slot === "CAPA") {
+        const capeW = 10 * s;
+        const capeH = 15 * s;
+        const capeX = backCx - capeW / 2;
+        const capeY = bodyY + 1 * s;
+        const grad = ctx.createLinearGradient(capeX, capeY, capeX, capeY + capeH);
+        grad.addColorStop(0, cos.c1);
+        grad.addColorStop(1, cos.c2);
+        ctx.fillStyle = grad;
+        ctx.fillRect(capeX, capeY, capeW, capeH);
+        ctx.strokeStyle = cos.c2;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(capeX, capeY, capeW, capeH);
+    } else if (cos.slot === "ALAS") {
+        ctx.fillStyle = cos.c1;
+        ctx.strokeStyle = cos.c2;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(backCx - 3 * s, bodyY + 2 * s);
+        ctx.lineTo(backCx - 15 * s, bodyY - 3 * s);
+        ctx.lineTo(backCx - 12 * s, bodyY + bodyH);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(backCx + 3 * s, bodyY + 2 * s);
+        ctx.lineTo(backCx + 15 * s, bodyY - 3 * s);
+        ctx.lineTo(backCx + 12 * s, bodyY + bodyH);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    } else if (cos.slot === "AURA") {
+        const pad = 4;
+        ctx.strokeStyle = cos.c2;
+        ctx.shadowColor = cos.c1;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(baseX - pad, topY - pad, 16 * s + pad * 2, figH + pad * 2);
+        ctx.strokeRect(baseX + 20 * s - pad, topY - pad, 16 * s + pad * 2, figH + pad * 2);
+    } else if (cos.slot === "ACCESORIO") {
+        ctx.strokeStyle = cos.c2;
+        ctx.shadowColor = cos.c1;
+        ctx.shadowBlur = 10;
+        ctx.lineWidth = 2.5;
+        for (const cx of [frontCx, backCx]) {
+            ctx.beginPath();
+            ctx.ellipse(cx, topY - 4, 5 * s, 1.3 * s, 0, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+    }
+    ctx.restore();
+}
+
+/**
+ * FIX principal: drawFigure() hace clearRect de TODO el canvas y dibuja en (0,0).
+ * Antes se dibujaba la capa/alas primero (y drawFigure las borraba) y el muñeco quedaba
+ * desalineado respecto al overlay. Ahora el muñeco se dibuja en un canvas aparte, se centra
+ * y el cosmético va encima, con las mismas coordenadas.
+ */
+const PREVIEW_SCALE = 5;
+async function paintPreview(cv: HTMLCanvasElement, acc: Acc | undefined, cur: Cosmetic) {
+    const g = cv.getContext("2d");
+    if (!g) return;
+    g.clearRect(0, 0, cv.width, cv.height);
+    if (!acc) return;
+    const s = PREVIEW_SCALE;
+    const skin = await getSkin(acc.id);
+    if (skin) {
+        const off = document.createElement("canvas");
+        off.width = 36 * s;
+        off.height = 32 * s;
+        drawFigure(off, skin.img, skin.slim, s);
+        g.imageSmoothingEnabled = false;
+        g.drawImage(off, Math.floor((cv.width - off.width) / 2), Math.floor((cv.height - off.height) / 2));
+    }
+    drawCosmeticOverlay(cv, cur, s);
+}
+
+let cosRender = 0; // evita que dos renders asíncronos seguidos se pisen
+async function renderCosmetics(sync = true) {
+    const my = ++cosRender;
+    const grid = $("cos-grid");
+    const cv = $<HTMLCanvasElement>("cos-cv");
+    if (!grid || !cv) return;
+
+    const acc = account();
+    if (sync) await syncCosmeticsFromDb(acc);
+    if (my !== cosRender) return;
+
+    const st = cs(acc);
+    const rawId = acc ? (cosMap[acc.id] ?? "none") : "none";
+    let cur = COSMETICS.find((c) => c.id === rawId) ?? COSMETICS[0];
+    if (cur.tier === "STAFF" && !isStaff(st)) cur = COSMETICS[0];
+    if (acc && cur.id !== rawId) {
+        cosMap[acc.id] = cur.id;
+        save("cosmetics", cosMap);
+    }
+
+    document.querySelectorAll<HTMLButtonElement>("#cos-filters [data-cos-filter]").forEach((btn) => {
+        btn.classList.toggle("ghost", btn.dataset.cosFilter !== cosFilter);
+    });
+    $("cos-coins").textContent = `🪙 ${st.coins} Coins`;
+
+    const visible = COSMETICS.filter((c) => (cosFilter === "ALL" || c.slot === cosFilter) && cosmeticAvailable(c, st));
+    grid.innerHTML =
+    visible
+    .map((c) => {
+        const evBadge = c.eventTag !== "NONE" ? `<span class="tag">${esc(c.eventTag)}</span>` : "";
+        return `
+        <div class="hud card ${cur.id === c.id ? "sel" : ""}">
+        <div class="cos-head"><span class="cos-dot" style="background:linear-gradient(135deg,${c.c1},${c.c2})"></span><h3>${esc(c.name)}</h3></div>
+        <div class="tags">
+        <span class="tag">${esc(c.slot)}</span>
+        <span class="tag ${c.tier === "STAFF" ? "o" : c.tier === "EXCLUSIVE" || c.tier === "EVENT" ? "p" : "f"}">${esc(TIER_LABEL[c.tier])}</span>
+        ${evBadge}
+        </div>
+        <p>${esc(c.desc)}</p>
+        <div class="acts">${cosAction(c, st, cur.id)}</div>
+        </div>`;
+    })
+    .join("") || `<p class="muted">No hay cosméticos en este filtro.</p>`;
+
+    $("cos-badge").textContent = `${TIER_LABEL[cur.tier]} · ${cur.name.toUpperCase()}`;
+    $("cos-note").textContent = acc
+    ? `${acc.name}${isStaff(st) ? ` [${st.role.toUpperCase()}]` : ""} · ${cur.name}`
+    : "Selecciona o añade una cuenta para equipar";
+    await paintPreview(cv, acc, cur);
+}
+
+// La pestaña «Eventos» existía en el HTML pero nunca se renderizaba
+async function renderEvents(sync = true) {
+    const acc = account();
+    if (sync) await syncCosmeticsFromDb(acc);
+    const st = cs(acc);
+    const equipped = acc ? (cosMap[acc.id] ?? "none") : "none";
+    let active = 0;
+    $("ev-grid").innerHTML = EVENTS.map((ev) => {
+        const on = eventActive(ev);
+        if (on) active++;
+        const rows = COSMETICS.filter((c) => c.tier === "EVENT" && c.eventTag === ev.tag)
+        .map(
+            (c) => `<div class="evrow">
+            <div class="cos-head"><span class="cos-dot" style="background:linear-gradient(135deg,${c.c1},${c.c2})"></span>
+            <div><b>${esc(c.name)}</b><div class="muted">${esc(c.slot)} · ${c.price} Coins</div></div></div>
+            ${cosAction(c, st, equipped)}</div>`,
+        )
+        .join("");
+        return `<div class="hud card ${on ? "sel" : ""}">
+        <h3>${esc(ev.name)}</h3>
+        <div class="tags"><span class="tag ${on ? "f" : ""}">${on ? "ACTIVO" : "PRÓXIMAMENTE"}</span><span class="tag">${evRange(ev)}</span></div>
+        <p>${esc(ev.desc)}</p>${rows || '<div class="muted">Sin cosméticos todavía.</div>'}</div>`;
+    }).join("");
+    $("ev-active-count").textContent = `${active} ACTIVOS`;
+}
+
+const refreshCosView = () => (view === "events" ? renderEvents(false) : renderCosmetics(false));
+
+/** Un solo manejador para la tienda y para Eventos. */
+async function onCosClick(e: Event) {
+    const target = e.target as HTMLElement;
+    const acc = account();
+
+    const buyBtn = target.closest<HTMLButtonElement>("[data-cos-buy]");
+    if (buyBtn) {
+        if (!acc) return toast("Primero añade o selecciona una cuenta.");
+        const cos = COSMETICS.find((x) => x.id === buyBtn.dataset.cosBuy);
+        const st = cs(acc);
+        if (!cos || cos.tier === "STAFF") return;
+        if (st.owned.includes(cos.id)) return;
+        if (!cosmeticAvailable(cos, st)) return toast("Este evento no está activo ahora.");
+        if (st.coins < cos.price) return toast(`Necesitas ${cos.price} Coins (tienes ${st.coins}).`);
+        buyBtn.disabled = true;
+        try {
+            applyDbState(acc, await invoke<DbCosmeticState>("cosmetics_buy", { nick: acc.name, kind: acc.kind, cosmeticId: cos.id }));
+            toast(`Compraste y equipaste «${cos.name}»`);
+        } catch (err) {
+            // Sin respaldo local: si la BD falla NO se descuentan coins ni se regalan cosméticos
+            toast(`No se pudo completar la compra: ${String(err)}`);
+        }
+        await refreshCosView();
+        return;
+    }
+
+    const equipBtn = target.closest<HTMLButtonElement>("[data-cos-equip]");
+    if (equipBtn) {
+        if (!acc) return toast("Primero añade o selecciona una cuenta.");
+        const cos = COSMETICS.find((x) => x.id === equipBtn.dataset.cosEquip);
+        if (!cos || !canUnlockCosmetic(cos, cs(acc))) return toast("No tienes desbloqueado este cosmético.");
+        try {
+            applyDbState(acc, await invoke<DbCosmeticState>("cosmetics_equip", { nick: acc.name, kind: acc.kind, cosmeticId: cos.id }));
+        } catch (err) {
+            cosMap[acc.id] = cos.id; // equipar un cosmético que ya es tuyo sí se permite en local
+            save("cosmetics", cosMap);
+            toast(`Equipado solo en este equipo (BD no disponible): ${String(err)}`);
+        }
+        await refreshCosView();
+    }
+}
